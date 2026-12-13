@@ -295,9 +295,9 @@ function chips(el,items,isOn,onClick){
   el.onclick=e=>{const c=e.target.closest('.chip');if(c)onClick(c.dataset.v)};
 }
 function toast(t){const el=$('#toast');el.textContent=t;el.classList.add('show');clearTimeout(toast._t);toast._t=setTimeout(()=>el.classList.remove('show'),1200)}
-function toggleFav(n){
+function toggleFav(n,grp=curGrp){
   const i=favs.indexOf(n);
-  if(i>=0){favs.splice(i,1);delete favGrp[n];toast('삭제: '+n)}else{favs.unshift(n);if(curGrp)favGrp[n]=curGrp;toast('저장: '+n+' → '+(curGrp||'미분류'))}
+  if(i>=0){favs.splice(i,1);delete favGrp[n];toast('삭제: '+n)}else{favs.unshift(n);if(grp)favGrp[n]=grp;toast('저장: '+n+' → '+(grp||'미분류'))}
   saveGroups();
   saveAll();
   document.querySelectorAll('.nm').forEach(b=>{if(b.dataset.n===n)b.classList.toggle('fav',i<0)});
@@ -306,7 +306,7 @@ function toggleFav(n){
 document.addEventListener('click',e=>{
   const b=e.target.closest('.nm');if(!b)return;
   if(cDel&&b.closest('#cOut')){hideName(b);return}
-  toggleFav(b.dataset.n);
+  toggleFav(b.dataset.n,b.closest('#t3')?'':curGrp); // 랜덤 탭은 항상 미분류
 });
 /* 글자 조합: 개별 삭제 */
 let cDel=false,hidden=new Set(store.get('nm_hidden',[]));
