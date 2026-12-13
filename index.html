@@ -56,6 +56,10 @@ h3 small{color:var(--mute)}
 .big{display:block;width:100%;min-height:52px;font-size:16px;letter-spacing:.06em;border:1.5px solid var(--fg);background:var(--fg);color:var(--bg);cursor:pointer;border-radius:0}
 .btn{min-height:36px;padding:0 10px;border:1.5px solid var(--fg);background:var(--bg);font-size:13px;cursor:pointer;border-radius:0}
 .favrow{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px dashed var(--line);font-size:17px}
+.favrow .fa{display:flex;gap:8px;align-items:center}
+.favrow select{font-size:13px;border:0;border-bottom:1.5px solid var(--fg);background:none;padding:2px 0;border-radius:0;max-width:110px}
+.nm,.pk,.favrow .fn,.slot .ch,input[type=text],.hint,.hj span{font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Pretendard","Noto Sans KR",sans-serif!important}
+.nm.fav,.pk.on,.slot .ch{font-weight:700}
 .favrow button{border:0;background:none;color:var(--mute);font-size:13px;cursor:pointer;text-decoration:underline dotted}
 label.ck{display:flex;gap:6px;align-items:center;font-size:13px;cursor:pointer}
 .hj{border:1.5px solid var(--fg);background:var(--bg);color:var(--fg);padding:6px 2px 4px;width:72px;text-align:center;cursor:pointer;font-family:inherit;border-radius:0}
@@ -172,7 +176,11 @@ label.ck{display:flex;gap:6px;align-items:center;font-size:13px;cursor:pointer}
 
 <!-- 4. 즐겨찾기 -->
 <section id="t4">
-  <div class="row"><button class="btn" id="favCopy">전체 복사</button><button class="btn" id="favClear">전체 삭제</button></div>
+  <div class="label">저장 위치 · 다른 탭에서 이름을 누르면 이 그룹에 저장됩니다</div>
+  <div class="chips" id="gSave"></div>
+  <div class="label">보기</div>
+  <div class="chips" id="gView"></div>
+  <div class="row" style="margin-top:12px"><button class="btn" id="favCopy">보이는 목록 복사</button><button class="btn" id="gDel" style="display:none">그룹 삭제</button><button class="btn" id="favClear">전체 삭제</button></div>
   <div id="favList"></div>
 </section>
 
@@ -276,7 +284,8 @@ function chips(el,items,isOn,onClick){
 function toast(t){const el=$('#toast');el.textContent=t;el.classList.add('show');clearTimeout(toast._t);toast._t=setTimeout(()=>el.classList.remove('show'),1200)}
 function toggleFav(n){
   const i=favs.indexOf(n);
-  if(i>=0){favs.splice(i,1);toast('삭제: '+n)}else{favs.unshift(n);toast('저장: '+n)}
+  if(i>=0){favs.splice(i,1);delete favGrp[n];toast('삭제: '+n)}else{favs.unshift(n);if(curGrp)favGrp[n]=curGrp;toast('저장: '+n+' → '+(curGrp||'미분류'))}
+  saveGroups();
   saveAll();
   document.querySelectorAll('.nm').forEach(b=>{if(b.dataset.n===n)b.classList.toggle('fav',i<0)});
   renderFavCnt();
@@ -344,8 +353,8 @@ $('#sOnly').onclick=()=>{sOnly=!sOnly;renderSur()};
 $('#sClear').onclick=()=>{const name=$('#sName').value.trim();if(!picks[name])return;delete picks[name];savePicks();renderSur()};
 $('#sToFav').onclick=()=>{
   const name=$('#sName').value.trim();const sel=picks[name]||[];
-  let n=0;sel.forEach(s=>{const f=s+name;if(!favs.includes(f)){favs.unshift(f);n++}});
-  saveAll();renderFavCnt();renderSur();toast(n?`${n}개 저장했습니다`:'이미 모두 저장되어 있습니다');
+  let n=0;sel.forEach(s=>{const f=s+name;if(!favs.includes(f)){favs.unshift(f);if(curGrp)favGrp[f]=curGrp;n++}});saveGroups();
+  saveAll();renderFavCnt();renderSur();toast(n?`${n}개 저장 → ${curGrp||'미분류'}`:'이미 모두 저장되어 있습니다');
 };
 $('#sName').addEventListener('input',renderSur);
 
@@ -471,16 +480,52 @@ document.addEventListener('keydown',e=>{
 
 /* ---------- 4. 즐겨찾기 ---------- */
 function renderFavCnt(){$('#favCnt').textContent=favs.length?`(${favs.length})`:''}
-function renderFav(){
-  $('#favList').innerHTML=favs.length?favs.map((n,i)=>`<div class="favrow"><span>${esc(n)}</span><button data-del="${i}">삭제</button></div>`).join(''):'<p class="hint">저장된 이름이 없습니다. 다른 탭에서 이름을 누르면 저장됩니다.</p>';
+let groups=store.get('nm_groups',[]),favGrp=store.get('nm_favgrp',{}),curGrp=store.get('nm_curgrp',''),gView='전체';
+if(curGrp&&!groups.includes(curGrp))curGrp='';
+function saveGroups(){store.set('nm_groups',groups);store.set('nm_favgrp',favGrp);store.set('nm_curgrp',curGrp)}
+const grpOf=n=>favGrp[n]&&groups.includes(favGrp[n])?favGrp[n]:'';
+function addGroup(){
+  const g=(prompt('새 그룹 이름 (예: 작품명, 세력명)')||'').trim();
+  if(!g)return null;
+  if(g==='전체'||g==='미분류'){toast('사용할 수 없는 이름입니다');return null}
+  if(!groups.includes(g))groups.push(g);
+  saveGroups();return g;
 }
-$('#favList').onclick=e=>{const d=e.target.dataset.del;if(d==null)return;favs.splice(+d,1);saveAll();renderFav();renderFavCnt()};
+function visibleFavs(){
+  const all=['',...groups];
+  const show=gView==='전체'?all:[gView==='미분류'?'':gView];
+  return show.map(g=>[g,favs.filter(n=>grpOf(n)===g)]).filter(([g,l])=>l.length||gView!=='전체');
+}
+function renderFav(){
+  const cnt=g=>favs.filter(n=>grpOf(n)===g).length;
+  chips($('#gSave'),[['',`미분류`],...groups.map(g=>[g,esc(g)]),['__new','+ 새 그룹']],v=>v===curGrp,v=>{
+    if(v==='__new'){const g=addGroup();if(g)curGrp=g}else curGrp=v;saveGroups();renderFav();
+  });
+  chips($('#gView'),[['전체',`전체<small>${favs.length}</small>`],['미분류',`미분류<small>${cnt('')}</small>`],...groups.map(g=>[g,`${esc(g)}<small>${cnt(g)}</small>`])],v=>v===gView,v=>{gView=v;renderFav()});
+  $('#gDel').style.display=gView!=='전체'&&gView!=='미분류'?'':'none';
+  const opts=g=>['',...groups].map(x=>`<option value="${esc(x)}"${x===g?' selected':''}>${x?esc(x):'미분류'}</option>`).join('');
+  const sec=visibleFavs();
+  $('#favList').innerHTML=favs.length?sec.map(([g,l])=>`<h3>${g?esc(g):'미분류'} <small>${l.length}</small></h3>`+
+    (l.map(n=>`<div class="favrow"><span class="fn">${esc(n)}</span><span class="fa"><select data-mv="${esc(n)}">${opts(g)}</select><button data-del="${esc(n)}">삭제</button></span></div>`).join('')||'<p class="hint">이 그룹에 저장된 이름이 없습니다.</p>')).join('')
+    :'<p class="hint">저장된 이름이 없습니다. 다른 탭에서 이름을 누르면 위에서 고른 그룹에 저장됩니다.</p>';
+}
+$('#favList').addEventListener('change',e=>{
+  const n=e.target.dataset.mv;if(n==null)return;
+  if(e.target.value)favGrp[n]=e.target.value;else delete favGrp[n];
+  saveGroups();renderFav();toast(n+' → '+(e.target.value||'미분류'));
+});
+$('#gDel').onclick=()=>{
+  const g=gView;if(!confirm(`'${g}' 그룹을 삭제할까요? 들어 있던 이름은 미분류로 옮겨집니다.`))return;
+  groups=groups.filter(x=>x!==g);
+  for(const n in favGrp)if(favGrp[n]===g)delete favGrp[n];
+  if(curGrp===g)curGrp='';gView='전체';saveGroups();renderFav();
+};
 $('#favCopy').onclick=async()=>{
-  const t=favs.join('\n');if(!t)return;
+  const t=visibleFavs().filter(([g,l])=>l.length).map(([g,l])=>`[${g||'미분류'}]\n`+l.join('\n')).join('\n\n');if(!t)return;
   try{await navigator.clipboard.writeText(t);toast('복사했습니다')}
   catch(e){const ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove();toast('복사했습니다')}
 };
-$('#favClear').onclick=()=>{if(favs.length&&confirm('즐겨찾기를 모두 삭제할까요?')){favs=[];saveAll();renderFav();renderFavCnt()}};
+$('#favClear').onclick=()=>{if(favs.length&&confirm('즐겨찾기를 모두 삭제할까요? 그룹은 남습니다.')){favs=[];favGrp={};saveGroups();saveAll();renderFav();renderFavCnt()}};
 
 /* ---------- 5. 설정 ---------- */
 function renderSet(){
