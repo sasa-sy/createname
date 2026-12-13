@@ -56,6 +56,11 @@ h3 small{color:var(--mute)}
 .big{display:block;width:100%;min-height:52px;font-size:16px;letter-spacing:.06em;border:1.5px solid var(--fg);background:var(--fg);color:var(--bg);cursor:pointer;border-radius:0}
 .btn{min-height:36px;padding:0 10px;border:1.5px solid var(--fg);background:var(--bg);font-size:13px;cursor:pointer;border-radius:0}
 .favrow{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px dashed var(--line);font-size:17px}
+.favrow.sel{background:var(--fg);color:var(--bg);padding-left:8px;padding-right:8px}
+.favrow .ck{display:inline-block;width:18px;height:18px;border:1.5px solid currentColor;margin-right:10px;vertical-align:-3px}
+.favrow.sel .ck{background:var(--bg);box-shadow:inset 0 0 0 3px var(--fg)}
+.fsel .favrow{cursor:pointer}
+#fTo{font-size:14px;border:0;border-bottom:1.5px solid var(--fg);background:none;padding:4px 0;border-radius:0;max-width:120px}
 .favrow .fa{display:flex;gap:8px;align-items:center}
 .favrow select{font-size:13px;border:0;border-bottom:1.5px solid var(--fg);background:none;padding:2px 0;border-radius:0;max-width:110px}
 .nm,.pk,.favrow .fn,.slot .ch,input[type=text],.hint,.hj span{font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Pretendard","Noto Sans KR",sans-serif!important}
@@ -180,7 +185,15 @@ label.ck{display:flex;gap:6px;align-items:center;font-size:13px;cursor:pointer}
   <div class="chips" id="gSave"></div>
   <div class="label">보기</div>
   <div class="chips" id="gView"></div>
-  <div class="row" style="margin-top:12px"><button class="btn" id="favCopy">보이는 목록 복사</button><button class="btn" id="gDel" style="display:none">그룹 삭제</button><button class="btn" id="favClear">전체 삭제</button></div>
+  <div class="row" style="margin-top:12px"><button class="btn" id="fSelMode">여러 개 선택</button><button class="btn" id="favCopy">보이는 목록 복사</button><button class="btn" id="gDel" style="display:none">그룹 삭제</button><button class="btn" id="favClear">전체 삭제</button></div>
+  <div class="selbar" id="fBar" style="display:none">
+    <span class="hint" id="fCnt">0개 선택</span>
+    <button class="btn" id="fAll">모두 선택</button>
+    <span style="flex:1"></span>
+    <select id="fTo"></select>
+    <button class="btn" id="fMove" style="background:var(--fg);color:var(--bg)">이동</button>
+    <button class="btn" id="fDelSel">삭제</button>
+  </div>
   <div id="favList"></div>
 </section>
 
@@ -503,10 +516,15 @@ function renderFav(){
   });
   chips($('#gView'),[['전체',`전체<small>${favs.length}</small>`],['미분류',`미분류<small>${cnt('')}</small>`],...groups.map(g=>[g,`${esc(g)}<small>${cnt(g)}</small>`])],v=>v===gView,v=>{gView=v;renderFav()});
   $('#gDel').style.display=gView!=='전체'&&gView!=='미분류'?'':'none';
+  $('#favList').classList.toggle('fsel',fSel);
+  $('#fBar').style.display=fSel?'flex':'none';
+  $('#fSelMode').classList.toggle('on',fSel);$('#fSelMode').textContent=fSel?'선택 끝내기':'여러 개 선택';
+  $('#fTo').innerHTML=['',...groups].map(x=>`<option value="${esc(x)}">${x?esc(x):'미분류'}</option>`).join('');
+  $('#fCnt').textContent=`${fPick.size}개 선택`;
   const opts=g=>['',...groups].map(x=>`<option value="${esc(x)}"${x===g?' selected':''}>${x?esc(x):'미분류'}</option>`).join('');
   const sec=visibleFavs();
   $('#favList').innerHTML=favs.length?sec.map(([g,l])=>`<h3>${g?esc(g):'미분류'} <small>${l.length}</small></h3>`+
-    (l.map(n=>`<div class="favrow"><span class="fn">${esc(n)}</span><span class="fa"><select data-mv="${esc(n)}">${opts(g)}</select><button data-del="${esc(n)}">삭제</button></span></div>`).join('')||'<p class="hint">이 그룹에 저장된 이름이 없습니다.</p>')).join('')
+    (l.map(n=>fSel?`<div class="favrow${fPick.has(n)?' sel':''}" data-pick="${esc(n)}"><span class="fn"><span class="ck"></span>${esc(n)}</span><span class="hint">${g?esc(g):'미분류'}</span></div>`:`<div class="favrow"><span class="fn">${esc(n)}</span><span class="fa"><select data-mv="${esc(n)}">${opts(g)}</select><button data-del="${esc(n)}">삭제</button></span></div>`).join('')||'<p class="hint">이 그룹에 저장된 이름이 없습니다.</p>')).join('')
     :'<p class="hint">저장된 이름이 없습니다. 다른 탭에서 이름을 누르면 위에서 고른 그룹에 저장됩니다.</p>';
 }
 $('#favList').addEventListener('change',e=>{
@@ -514,6 +532,23 @@ $('#favList').addEventListener('change',e=>{
   if(e.target.value)favGrp[n]=e.target.value;else delete favGrp[n];
   saveGroups();renderFav();toast(n+' → '+(e.target.value||'미분류'));
 });
+let fSel=false,fPick=new Set();
+$('#fSelMode').onclick=()=>{fSel=!fSel;fPick.clear();renderFav()};
+$('#favList').addEventListener('click',e=>{
+  if(!fSel)return;const r=e.target.closest('[data-pick]');if(!r)return;
+  const n=r.dataset.pick;if(fPick.has(n))fPick.delete(n);else fPick.add(n);
+  r.classList.toggle('sel',fPick.has(n));$('#fCnt').textContent=`${fPick.size}개 선택`;
+});
+$('#fAll').onclick=()=>{const v=visibleFavs().flatMap(([g,l])=>l);const all=v.every(n=>fPick.has(n));v.forEach(n=>all?fPick.delete(n):fPick.add(n));renderFav()};
+$('#fMove').onclick=()=>{
+  if(!fPick.size){toast('이름을 먼저 선택하세요');return}
+  const g=$('#fTo').value;fPick.forEach(n=>{if(g)favGrp[n]=g;else delete favGrp[n]});
+  const k=fPick.size;fPick.clear();saveGroups();renderFav();toast(`${k}개 → ${g||'미분류'}`);
+};
+$('#fDelSel').onclick=()=>{
+  if(!fPick.size)return;if(!confirm(`선택한 ${fPick.size}개를 즐겨찾기에서 삭제할까요?`))return;
+  favs=favs.filter(n=>!fPick.has(n));fPick.forEach(n=>delete favGrp[n]);fPick.clear();saveAll();saveGroups();renderFav();renderFavCnt();
+};
 $('#gDel').onclick=()=>{
   const g=gView;if(!confirm(`'${g}' 그룹을 삭제할까요? 들어 있던 이름은 미분류로 옮겨집니다.`))return;
   groups=groups.filter(x=>x!==g);
